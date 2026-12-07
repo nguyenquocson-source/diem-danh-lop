@@ -1,0 +1,1535 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#00695C" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="Điểm Danh Lớp" />
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="apple-touch-icon" href="./icon-192.svg" />
+  <link rel="icon" type="image/svg+xml" href="./icon-192.svg" />
+  <title>Điểm Danh & Báo Cáo Vắng</title>
+
+  <!-- Thu vien doc Excel, doc PDF va xuat PDF (duoc Service Worker cache de chay offline) -->
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
+
+  <style>
+    :root {
+      --primary: #00695C;
+      --secondary: #00897B;
+      --bg: #F4F7F6;
+      --card: #FFFFFF;
+      --text: #102A26;
+      --muted: #546E7A;
+      --border: #DCE5E3;
+      --red: #C62828;
+      --red-bg: #FFEBEE;
+      --green-bg: #E0F2F1;
+      --safe-top: env(safe-area-inset-top, 0px);
+      --safe-bottom: env(safe-area-inset-bottom, 0px);
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    }
+
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      padding-top: var(--safe-top);
+      padding-bottom: calc(20px + var(--safe-bottom));
+      overscroll-behavior-y: none;
+    }
+
+    .app-container {
+      max-width: 560px;
+      margin: 0 auto;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+
+    /* Top Bar */
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      background: var(--card);
+      border-bottom: 1px solid var(--border);
+      padding: 12px 16px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .topbar.home-bar {
+      background: var(--bg);
+      border-bottom: none;
+      padding-top: 14px;
+    }
+    .topbar-left {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+      flex: 1;
+    }
+    .topbar-title-wrap {
+      min-width: 0;
+    }
+    .topbar-title {
+      font-size: 19px;
+      font-weight: 700;
+      margin: 0;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .topbar-sub {
+      font-size: 12.5px;
+      color: var(--muted);
+      margin-top: 2px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    /* Buttons */
+    .btn {
+      border: none;
+      border-radius: 12px;
+      padding: 10px 14px;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      transition: opacity 0.15s, transform 0.1s;
+      white-space: nowrap;
+    }
+    .btn:active { transform: scale(0.98); }
+    .btn-primary { background: var(--primary); color: #fff; }
+    .btn-tonal { background: var(--green-bg); color: var(--primary); }
+    .btn-outline { background: #fff; color: var(--primary); border: 1.5px solid var(--border); }
+    .btn-danger { background: var(--red); color: #fff; }
+    .btn-danger-soft { background: var(--red-bg); color: var(--red); }
+    .btn-icon {
+      width: 36px;
+      height: 36px;
+      padding: 0;
+      border-radius: 10px;
+      background: transparent;
+      border: none;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      color: var(--text);
+    }
+
+    .content {
+      padding: 12px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      flex: 1;
+    }
+
+    /* Cards */
+    .card {
+      background: var(--card);
+      border-radius: 16px;
+      padding: 14px;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04);
+      border: 1px solid rgba(0, 105, 92, 0.08);
+    }
+
+    .row-between {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .badge {
+      display: inline-block;
+      padding: 4px 10px;
+      border-radius: 8px;
+      font-size: 12px;
+      font-weight: 700;
+    }
+    .badge-green { background: var(--green-bg); color: var(--primary); }
+    .badge-red { background: var(--red-bg); color: var(--red); }
+
+    select, input[type="text"], input[type="date"] {
+      width: 100%;
+      padding: 11px 12px;
+      border-radius: 12px;
+      border: 1.5px solid var(--border);
+      font-size: 15px;
+      color: var(--text);
+      background: #fff;
+      outline: none;
+    }
+    select:focus, input:focus { border-color: var(--primary); }
+
+    /* Feature Action Cards on Home */
+    .feature-card {
+      border-radius: 16px;
+      padding: 16px;
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      cursor: pointer;
+      border: none;
+      text-align: left;
+      width: 100%;
+      box-shadow: 0 3px 10px rgba(0, 0, 0, 0.05);
+      transition: transform 0.12s;
+    }
+    .feature-card:active { transform: scale(0.985); }
+    .feature-card.primary {
+      background: linear-gradient(135deg, var(--primary), var(--secondary));
+      color: #fff;
+    }
+    .feature-card.normal {
+      background: var(--card);
+      color: var(--text);
+      border: 1px solid var(--border);
+    }
+    .feature-icon {
+      width: 48px;
+      height: 48px;
+      border-radius: 12px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      font-size: 22px;
+    }
+    .feature-card.primary .feature-icon { background: rgba(255, 255, 255, 0.2); }
+    .feature-card.normal .feature-icon { background: var(--green-bg); color: var(--primary); }
+    .feature-title { font-size: 16px; font-weight: 700; margin-bottom: 3px; }
+    .feature-sub { font-size: 13px; line-height: 1.35; opacity: 0.88; }
+    .feature-card.normal .feature-sub { color: var(--muted); opacity: 1; }
+
+    /* Week day chips */
+    .week-strip {
+      display: flex;
+      gap: 6px;
+      overflow-x: auto;
+      padding: 8px 12px;
+      background: var(--card);
+      scrollbar-width: none;
+    }
+    .week-strip::-webkit-scrollbar { display: none; }
+    .day-chip {
+      padding: 7px 11px;
+      border-radius: 10px;
+      border: 1.5px solid var(--border);
+      background: #fff;
+      font-size: 13px;
+      font-weight: 500;
+      white-space: nowrap;
+      cursor: pointer;
+    }
+    .day-chip.active {
+      background: var(--green-bg);
+      border-color: var(--primary);
+      color: var(--primary);
+      font-weight: 700;
+    }
+
+    /* Segmented Session Control */
+    .session-bar {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 8px 16px 12px;
+      background: var(--card);
+      border-bottom: 1px solid var(--border);
+    }
+    .segmented {
+      display: flex;
+      flex: 1;
+      background: var(--bg);
+      border-radius: 12px;
+      padding: 3px;
+      border: 1px solid var(--border);
+    }
+    .seg-btn {
+      flex: 1;
+      border: none;
+      background: transparent;
+      padding: 8px;
+      border-radius: 9px;
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--muted);
+      cursor: pointer;
+    }
+    .seg-btn.active {
+      background: var(--primary);
+      color: #fff;
+    }
+
+    /* Student List Item */
+    .student-item {
+      background: var(--card);
+      border-radius: 12px;
+      padding: 10px 12px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.04);
+      border: 1px solid rgba(0, 0, 0, 0.04);
+    }
+    .student-item.absent {
+      background: #FFF8F8;
+      border-color: #FFCDD2;
+    }
+    .avatar {
+      width: 34px;
+      height: 34px;
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 700;
+      font-size: 13px;
+      flex-shrink: 0;
+      background: var(--green-bg);
+      color: var(--primary);
+    }
+    .avatar.red { background: var(--red-bg); color: var(--red); }
+    .st-info { flex: 1; min-width: 0; }
+    .st-name { font-size: 15px; font-weight: 600; word-break: break-word; }
+    .st-meta { font-size: 12.5px; color: var(--muted); margin-top: 2px; }
+    .st-code { color: var(--primary); font-weight: 600; }
+
+    .status-chip {
+      padding: 7px 12px;
+      border-radius: 10px;
+      font-size: 13px;
+      font-weight: 700;
+      border: 1.5px solid var(--border);
+      background: #fff;
+      color: var(--text);
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .status-chip.absent {
+      background: var(--red);
+      border-color: var(--red);
+      color: #fff;
+    }
+
+    /* Bottom sticky bar */
+    .bottom-bar {
+      position: sticky;
+      bottom: 0;
+      z-index: 20;
+      background: var(--card);
+      border-top: 1px solid var(--border);
+      padding: 10px 14px calc(10px + var(--safe-bottom));
+      display: flex;
+      gap: 8px;
+    }
+    .bottom-bar .btn { flex: 1; height: 46px; }
+
+    /* Modal */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.45);
+      z-index: 50;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+    }
+    .modal-box {
+      background: #fff;
+      border-radius: 18px;
+      padding: 18px;
+      width: 100%;
+      max-width: 420px;
+      max-height: 85vh;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.2);
+    }
+    .modal-title { font-size: 17px; font-weight: 700; margin: 0; }
+    .modal-body { overflow-y: auto; display: flex; flex-direction: column; gap: 10px; font-size: 14px; }
+    .modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
+
+    .ios-banner {
+      background: #E8F5E9;
+      border: 1px solid #C8E6C9;
+      border-radius: 12px;
+      padding: 10px 12px;
+      font-size: 12.5px;
+      color: #1B5E20;
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .toast {
+      position: fixed;
+      bottom: 82px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: #263238;
+      color: #fff;
+      padding: 10px 16px;
+      border-radius: 12px;
+      font-size: 13.5px;
+      z-index: 99;
+      box-shadow: 0 4px 14px rgba(0,0,0,0.25);
+      max-width: 90%;
+      text-align: center;
+    }
+
+    .empty-state {
+      text-align: center;
+      padding: 40px 20px;
+      color: var(--muted);
+    }
+
+    .fab {
+      position: fixed;
+      right: 20px;
+      bottom: calc(22px + var(--safe-bottom));
+      width: 56px;
+      height: 56px;
+      border-radius: 16px;
+      background: var(--primary);
+      color: #fff;
+      border: none;
+      font-size: 26px;
+      box-shadow: 0 6px 16px rgba(0, 105, 92, 0.35);
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      z-index: 15;
+    }
+  </style>
+</head>
+<body>
+  <div id="app" class="app-container"></div>
+  <div id="modal-root"></div>
+  <div id="toast-root"></div>
+
+  <script>
+    // Cau hinh PDF.js worker
+    if (window.pdfjsLib) {
+      pdfjsLib.GlobalWorkerOptions.workerSrc =
+        'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+    }
+
+    // Dang ky Service Worker de chay offline tren iPhone & Android
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('./sw.js').catch(() => {});
+      });
+    }
+
+    // ================= CO SO DU LIEU INDEXEDDB (LUU LAU DAI OFFLINE) =================
+    const DB_NAME = 'DiemDanhLopOfflineDB';
+    const DB_VERSION = 1;
+    let dbInstance = null;
+
+    function openDB() {
+      if (dbInstance) return Promise.resolve(dbInstance);
+      return new Promise((resolve, reject) => {
+        const req = indexedDB.open(DB_NAME, DB_VERSION);
+        req.onupgradeneeded = (e) => {
+          const db = e.target.result;
+          if (!db.objectStoreNames.contains('classrooms')) {
+            db.createObjectStore('classrooms', { keyPath: 'id', autoIncrement: true });
+          }
+          if (!db.objectStoreNames.contains('students')) {
+            const st = db.createObjectStore('students', { keyPath: 'id', autoIncrement: true });
+            st.createIndex('classId', 'classId', { unique: false });
+          }
+          if (!db.objectStoreNames.contains('attendance')) {
+            // key: `${classId}_${studentId}_${dateStr}_${session}`
+            const att = db.createObjectStore('attendance', { keyPath: 'key' });
+            att.createIndex('classSession', ['classId', 'dateStr', 'session'], { unique: false });
+            att.createIndex('classId', 'classId', { unique: false });
+          }
+        };
+        req.onsuccess = (e) => {
+          dbInstance = e.target.result;
+          resolve(dbInstance);
+        };
+        req.onerror = () => reject(req.error);
+      });
+    }
+
+    async function dbGetAll(storeName) {
+      const db = await openDB();
+      return new Promise((resolve, reject) => {
+        const tx = db.transaction(storeName, 'readonly');
+        const req = tx.objectStore(storeName).getAll();
+        req.onsuccess = () => resolve(req.result || []);
+        req.onerror = () => reject(req.error);
+      });
+    }
+
+    async function dbAdd(storeName, item) {
+      const db = await openDB();
+      return new Promise((resolve, reject) => {
+        const tx = db.transaction(storeName, 'readwrite');
+        const req = tx.objectStore(storeName).add(item);
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+      });
+    }
+
+    async function dbPut(storeName, item) {
+      const db = await openDB();
+      return new Promise((resolve, reject) => {
+        const tx = db.transaction(storeName, 'readwrite');
+        const req = tx.objectStore(storeName).put(item);
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+      });
+    }
+
+    async function dbDelete(storeName, key) {
+      const db = await openDB();
+      return new Promise((resolve, reject) => {
+        const tx = db.transaction(storeName, 'readwrite');
+        const req = tx.objectStore(storeName).delete(key);
+        req.onsuccess = () => resolve();
+        req.onerror = () => reject(req.error);
+      });
+    }
+
+    async function getStudentsByClass(classId) {
+      const all = await dbGetAll('students');
+      return all.filter((s) => s.classId === classId).sort((a, b) => a.id - b.id);
+    }
+
+    async function deleteStudentAndAttendance(studentId) {
+      await dbDelete('students', studentId);
+      const allAtt = await dbGetAll('attendance');
+      for (const a of allAtt) {
+        if (a.studentId === studentId) await dbDelete('attendance', a.key);
+      }
+    }
+
+    async function deleteAllStudentsInClass(classId) {
+      const sts = await getStudentsByClass(classId);
+      for (const s of sts) await dbDelete('students', s.id);
+      const allAtt = await dbGetAll('attendance');
+      for (const a of allAtt) {
+        if (a.classId === classId) await dbDelete('attendance', a.key);
+      }
+    }
+
+    async function deleteClassroomCascade(classId) {
+      await deleteAllStudentsInClass(classId);
+      await dbDelete('classrooms', classId);
+    }
+
+    // ================= TRANG THAI UNG DUNG =================
+    const state = {
+      screen: 'HOME', // HOME | ATTENDANCE | REPORT | STUDENTS
+      classes: [],
+      selectedClassId: Number(localStorage.getItem('selectedClassId')) || null,
+      students: [],
+      selectedDate: toYMD(new Date()),
+      session: 'SANG', // SANG | CHIEU
+      attDraft: {}, // studentId -> { status: 'CO_MAT'|'VANG', note: '' }
+      reportFrom: toYMD(getMonday(new Date())),
+      reportTo: toYMD(new Date()),
+      reportItems: [],
+      hideIosHint: localStorage.getItem('hideIosHint') === '1'
+    };
+
+    function toYMD(d) {
+      const y = d.getFullYear();
+      const m = String(d.getMonth() + 1).padStart(2, '0');
+      const day = String(d.getDate()).padStart(2, '0');
+      return `${y}-${m}-${day}`;
+    }
+
+    function parseYMD(str) {
+      const [y, m, d] = str.split('-').map(Number);
+      return new Date(y, m - 1, d);
+    }
+
+    function formatDMY(ymd) {
+      const [y, m, d] = ymd.split('-');
+      return `${d}/${m}/${y}`;
+    }
+
+    function formatDM(ymd) {
+      const [, m, d] = ymd.split('-');
+      return `${d}/${m}`;
+    }
+
+    function getMonday(date) {
+      const d = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+      const day = d.getDay();
+      const diff = day === 0 ? 6 : day - 1;
+      d.setDate(d.getDate() - diff);
+      return d;
+    }
+
+    function getWeekDates(ymd) {
+      const mon = getMonday(parseYMD(ymd));
+      return Array.from({ length: 7 }, (_, i) => {
+        const d = new Date(mon);
+        d.setDate(mon.getDate() + i);
+        return toYMD(d);
+      });
+    }
+
+    function showToast(msg) {
+      const root = document.getElementById('toast-root');
+      root.innerHTML = `<div class="toast">${escapeHtml(msg)}</div>`;
+      clearTimeout(window._toastTimer);
+      window._toastTimer = setTimeout(() => { root.innerHTML = ''; }, 2600);
+    }
+
+    function escapeHtml(str) {
+      return String(str ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    function closeModal() {
+      document.getElementById('modal-root').innerHTML = '';
+    }
+
+    function openModal({ title, bodyHtml, confirmText, confirmClass = 'btn-primary', onConfirm }) {
+      const root = document.getElementById('modal-root');
+      root.innerHTML = `
+        <div class="modal-backdrop" id="modal-bg">
+          <div class="modal-box" onclick="event.stopPropagation()">
+            <h3 class="modal-title">${escapeHtml(title)}</h3>
+            <div class="modal-body">${bodyHtml}</div>
+            <div class="modal-actions">
+              <button class="btn btn-outline" id="modal-cancel">Hủy</button>
+              ${confirmText ? `<button class="btn ${confirmClass}" id="modal-ok">${escapeHtml(confirmText)}</button>` : ''}
+            </div>
+          </div>
+        </div>
+      `;
+      document.getElementById('modal-bg').onclick = closeModal;
+      document.getElementById('modal-cancel').onclick = closeModal;
+      if (confirmText && onConfirm) {
+        document.getElementById('modal-ok').onclick = onConfirm;
+      }
+    }
+
+    // ================= KHOI TAO & DIEU HUONG =================
+    async function initApp() {
+      state.classes = await dbGetAll('classrooms');
+      if (state.classes.length > 0) {
+        const found = state.classes.find((c) => c.id === state.selectedClassId);
+        state.selectedClassId = found ? found.id : state.classes[0].id;
+        localStorage.setItem('selectedClassId', state.selectedClassId);
+        state.students = await getStudentsByClass(state.selectedClassId);
+      } else {
+        state.selectedClassId = null;
+        state.students = [];
+      }
+      render();
+    }
+
+    async function goScreen(screen) {
+      state.screen = screen;
+      if (state.selectedClassId) {
+        state.students = await getStudentsByClass(state.selectedClassId);
+      }
+      if (screen === 'ATTENDANCE') {
+        await loadAttendanceDraft();
+      } else if (screen === 'REPORT') {
+        await loadAbsentReport();
+      }
+      render();
+    }
+
+    async function loadAttendanceDraft() {
+      const allAtt = await dbGetAll('attendance');
+      const map = {};
+      for (const s of state.students) {
+        const key = `${state.selectedClassId}_${s.id}_${state.selectedDate}_${state.session}`;
+        const found = allAtt.find((a) => a.key === key);
+        map[s.id] = found
+          ? { status: found.status, note: found.note || '' }
+          : { status: 'CO_MAT', note: '' };
+      }
+      state.attDraft = map;
+    }
+
+    async function saveAttendanceDraft() {
+      for (const s of state.students) {
+        const cur = state.attDraft[s.id] || { status: 'CO_MAT', note: '' };
+        const key = `${state.selectedClassId}_${s.id}_${state.selectedDate}_${state.session}`;
+        await dbPut('attendance', {
+          key,
+          classId: state.selectedClassId,
+          studentId: s.id,
+          dateStr: state.selectedDate,
+          session: state.session,
+          status: cur.status,
+          note: cur.note
+        });
+      }
+      const buoi = state.session === 'SANG' ? 'Sáng' : 'Chiều';
+      showToast(`Đã lưu điểm danh ${formatDMY(state.selectedDate)} — Buổi ${buoi}`);
+    }
+
+    async function loadAbsentReport() {
+      const allAtt = await dbGetAll('attendance');
+      const filtered = allAtt.filter(
+        (a) =>
+          a.classId === state.selectedClassId &&
+          a.status === 'VANG' &&
+          a.dateStr >= state.reportFrom &&
+          a.dateStr <= state.reportTo
+      );
+
+      const items = [];
+      for (const s of state.students) {
+        const records = filtered
+          .filter((a) => a.studentId === s.id)
+          .sort((a, b) => (a.dateStr + a.session).localeCompare(b.dateStr + b.session));
+
+        if (records.length > 0) {
+          const details = records
+            .map((r) => {
+              const buoi = r.session === 'SANG' ? 'Sáng' : 'Chiều';
+              const notePart = r.note ? ` - ${r.note}` : '';
+              return `${formatDM(r.dateStr)} (${buoi}${notePart})`;
+            })
+            .join(', ');
+          items.push({
+            studentId: s.id,
+            studentCode: s.studentCode || '',
+            fullName: s.fullName,
+            absentSessions: records.length,
+            details
+          });
+        }
+      }
+      items.sort((a, b) => b.absentSessions - a.absentSessions || a.studentId - b.studentId);
+      state.reportItems = items;
+    }
+
+    // ================= DOC FILE EXCEL / CSV / PDF =================
+    const HEADER_KEYWORDS = new Set([
+      'stt', 'tt', 'mã', 'ma', 'mã hs', 'ma hs', 'mã sv', 'ma sv', 'mã số', 'ma so',
+      'họ', 'ho', 'tên', 'ten', 'họ và tên', 'ho va ten', 'họ tên', 'ho ten',
+      'danh sách', 'danh sach', 'lớp', 'lop', 'ngày sinh', 'ngay sinh', 'giới tính', 'gioi tinh', 'ghi chú', 'ghi chu'
+    ]);
+
+    function isHeaderText(t) {
+      const s = t.trim().toLowerCase();
+      return HEADER_KEYWORDS.has(s) || s.startsWith('họ và tên') || s.startsWith('ho va ten');
+    }
+
+    function isLikelyRealCode(t) {
+      const s = t.trim();
+      return s.length >= 4 && s.length <= 20 && /\d/.test(s) && /^[A-Za-z0-9._-]+$/.test(s);
+    }
+
+    function isLikelyName(t) {
+      const s = t.trim();
+      return s.length >= 2 && /[\p{L}]/u.test(s) && !/\d/.test(s);
+    }
+
+    function extractFromCells(cells, colCode = -1, colFullName = -1, colLastName = -1, colFirstName = -1) {
+      if (colFullName >= 0 || (colLastName >= 0 && colFirstName >= 0)) {
+        const code = colCode >= 0 && cells[colCode] ? cells[colCode].trim() : '';
+        const name = colFullName >= 0
+          ? (cells[colFullName] || '').trim()
+          : `${cells[colLastName] || ''} ${cells[colFirstName] || ''}`.trim();
+        if (!name || isHeaderText(name) || /^[0-9.,\s]+$/.test(name)) return null;
+        return { code, name };
+      }
+
+      const nonEmpty = cells.map((c) => String(c || '').trim()).filter(Boolean);
+      if (nonEmpty.length === 0 || nonEmpty.some(isHeaderText)) return null;
+
+      let idx = 0;
+      if (idx < nonEmpty.length && /^\d{1,3}$/.test(nonEmpty[idx])) idx++;
+      if (idx >= nonEmpty.length) return null;
+
+      let code = '';
+      if (idx + 1 < nonEmpty.length && isLikelyRealCode(nonEmpty[idx]) && isLikelyName(nonEmpty[idx + 1])) {
+        code = nonEmpty[idx];
+        idx++;
+      }
+
+      let fullName = nonEmpty[idx];
+      if (
+        idx + 1 < nonEmpty.length &&
+        isLikelyName(nonEmpty[idx]) &&
+        isLikelyName(nonEmpty[idx + 1]) &&
+        !/^(nam|nữ|nu)$/i.test(nonEmpty[idx + 1])
+      ) {
+        fullName = `${nonEmpty[idx]} ${nonEmpty[idx + 1]}`;
+      }
+
+      if (!isLikelyName(fullName) || isHeaderText(fullName)) return null;
+      return { code, name: fullName };
+    }
+
+    async function handleImportFile(file) {
+      if (!file) return;
+      const lower = file.name.toLowerCase();
+      let parsed = [];
+
+      try {
+        if (lower.endsWith('.pdf')) {
+          const buf = await file.arrayBuffer();
+          const pdf = await pdfjsLib.getDocument({ data: buf }).promise;
+          const allLines = [];
+          for (let p = 1; p <= pdf.numPages; p++) {
+            const page = await pdf.getPage(p);
+            const content = await page.getTextContent();
+            // Gom cac item cung toa do Y thanh 1 dong
+            const rowsMap = new Map();
+            for (const item of content.items) {
+              const y = Math.round(item.transform[5] / 4) * 4;
+              if (!rowsMap.has(y)) rowsMap.set(y, []);
+              rowsMap.get(y).push({ x: item.transform[4], str: item.str });
+            }
+            const sortedY = Array.from(rowsMap.keys()).sort((a, b) => b - a);
+            for (const y of sortedY) {
+              const line = rowsMap.get(y)
+                .sort((a, b) => a.x - b.x)
+                .map((i) => i.str)
+                .join(' ')
+                .replace(/\s+/g, ' ')
+                .trim();
+              if (line) allLines.push(line);
+            }
+          }
+
+          for (const line of allLines) {
+            const l = line.toLowerCase();
+            if (Array.from(HEADER_KEYWORDS).some((k) => l === k || l.startsWith(k + ' '))) continue;
+            let rest = line.replace(/^\d{1,3}[\.)\-:\s]+/, '').trim();
+            rest = rest.replace(/\s+\d{1,2}[/-]\d{1,2}[/-]\d{2,4}.*$/, '').trim();
+            const tokens = rest.split(' ');
+            let code = '';
+            let nameTokens = tokens;
+            if (tokens.length >= 2 && isLikelyRealCode(tokens[0])) {
+              code = tokens[0];
+              nameTokens = tokens.slice(1);
+            }
+            const words = [];
+            for (const w of nameTokens) {
+              if (/^[\p{L}][\p{L}.'-]*$/u.test(w)) words.push(w);
+              else if (words.length >= 2) break;
+            }
+            const name = words.join(' ');
+            if (name.split(' ').length >= 2 && name.length >= 4 && !isHeaderText(name)) {
+              parsed.push({ code, name });
+            }
+          }
+        } else {
+          // Excel (.xlsx, .xls) hoac CSV
+          const buf = await file.arrayBuffer();
+          const wb = XLSX.read(buf, { type: 'array' });
+          const sheet = wb.Sheets[wb.SheetNames[0]];
+          const rows = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: '' });
+
+          let colCode = -1, colFullName = -1, colLastName = -1, colFirstName = -1, headerIdx = -1;
+          for (let r = 0; r < Math.min(rows.length, 15); r++) {
+            const row = rows[r];
+            for (let c = 0; c < row.length; c++) {
+              const txt = String(row[c] || '').trim().toLowerCase();
+              if (!txt) continue;
+              if (txt === 'mã' || txt === 'ma' || txt.includes('mã hs') || txt.includes('ma hs') ||
+                  txt.includes('mã sv') || txt.includes('ma sv') || txt.includes('mã số') || txt.includes('mssv')) {
+                if (colCode === -1) colCode = c;
+              } else if (txt.includes('họ và tên') || txt.includes('ho va ten') || txt.includes('họ tên') || txt.includes('ho ten')) {
+                colFullName = c;
+              } else if (txt === 'họ' || txt === 'ho' || txt.includes('họ đệm') || txt.includes('ho dem')) {
+                colLastName = c;
+              } else if (txt === 'tên' || txt === 'ten') {
+                colFirstName = c;
+              }
+            }
+            if (colFullName >= 0 || (colLastName >= 0 && colFirstName >= 0)) {
+              headerIdx = r;
+              break;
+            }
+          }
+
+          const start = headerIdx >= 0 ? headerIdx + 1 : 0;
+          for (let r = start; r < rows.length; r++) {
+            const item = extractFromCells(rows[r], colCode, colFullName, colLastName, colFirstName);
+            if (item) parsed.push(item);
+          }
+        }
+      } catch (err) {
+        console.error(err);
+      }
+
+      if (!parsed.length) {
+        showToast('Không đọc được danh sách từ file. Hãy kiểm tra định dạng Excel hoặc PDF.');
+        return;
+      }
+
+      const listHtml = parsed
+        .map((it, i) => `<div>${i + 1}. ${it.code ? `<span class="st-code">[${escapeHtml(it.code)}]</span> ` : ''}${escapeHtml(it.name)}</div>`)
+        .join('');
+
+      openModal({
+        title: `Tìm thấy ${parsed.length} học sinh từ file`,
+        bodyHtml: `
+          <div style="color:var(--muted);font-size:13px">Kiểm tra danh sách bên dưới trước khi lưu vào lớp:</div>
+          <div style="max-height:260px;overflow-y:auto;border:1px solid var(--border);border-radius:10px;padding:10px;display:flex;flex-direction:column;gap:5px">
+            ${listHtml}
+          </div>
+        `,
+        confirmText: 'Lưu vào lớp',
+        onConfirm: async () => {
+          const existing = await getStudentsByClass(state.selectedClassId);
+          const keys = new Set(existing.map((s) => `${(s.studentCode || '').toLowerCase()}|${s.fullName.toLowerCase()}`));
+          let added = 0;
+          for (const it of parsed) {
+            const k = `${it.code.toLowerCase()}|${it.name.toLowerCase()}`;
+            if (!keys.has(k)) {
+              await dbAdd('students', {
+                classId: state.selectedClassId,
+                studentCode: it.code,
+                fullName: it.name
+              });
+              keys.add(k);
+              added++;
+            }
+          }
+          closeModal();
+          state.students = await getStudentsByClass(state.selectedClassId);
+          render();
+          showToast(`Đã nhập ${added} học sinh mới (bỏ qua trùng lặp).`);
+        }
+      });
+    }
+
+    // ================= XUAT BAO CAO (COPY / CSV / PDF) =================
+    function buildReportText() {
+      const cls = state.classes.find((c) => c.id === state.selectedClassId);
+      const lines = [
+        `BÁO CÁO HỌC SINH VẮNG - LỚP ${cls.name}`,
+        `Từ ngày: ${formatDMY(state.reportFrom)} đến ${formatDMY(state.reportTo)}`,
+        `Quy ước: 1 ngày dạy 2 buổi (Sáng, Chiều) = tối đa 2 buổi/ngày.`,
+        `----------------------------------------`
+      ];
+      if (!state.reportItems.length) {
+        lines.push('Không có học sinh vắng trong khoảng thời gian này.');
+        return lines.join('\n');
+      }
+      state.reportItems.forEach((it, idx) => {
+        const codePart = it.studentCode ? ` - Mã số: ${it.studentCode}` : '';
+        lines.push(`${idx + 1}. ${it.fullName}${codePart}: ${it.absentSessions} buổi vắng`);
+        if (it.details) lines.push(`   Chi tiết: ${it.details}`);
+      });
+      return lines.join('\n');
+    }
+
+    async function copyReport() {
+      const text = buildReportText();
+      try {
+        await navigator.clipboard.writeText(text);
+        showToast('Đã sao chép báo cáo để dán vào Zalo');
+      } catch {
+        openModal({
+          title: 'Sao chép nội dung báo cáo',
+          bodyHtml: `<textarea style="width:100%;height:200px;padding:10px;border-radius:10px;border:1px solid var(--border)">${escapeHtml(text)}</textarea>`
+        });
+      }
+    }
+
+    function exportCsv() {
+      const cls = state.classes.find((c) => c.id === state.selectedClassId);
+      const rows = ['﻿STT,Ma HS,Ho va ten,So buoi vang,Chi tiet ngay/buoi'];
+      state.reportItems.forEach((it, idx) => {
+        const esc = (v) => `"${String(v || '').replace(/"/g, '""')}"`;
+        rows.push(`${idx + 1},${esc(it.studentCode)},${esc(it.fullName)},${it.absentSessions},${esc(it.details)}`);
+      });
+      const blob = new Blob([rows.join('\n')], { type: 'text/csv;charset=utf-8;' });
+      const fileName = `BaoCaoVang_${cls.name}_${state.reportFrom.replace(/-/g, '')}_${state.reportTo.replace(/-/g, '')}.csv`;
+      downloadOrShareBlob(blob, fileName);
+    }
+
+    async function exportPdf() {
+      const cls = state.classes.find((c) => c.id === state.selectedClassId);
+      const gvcn = cls.homeroomTeacher ? ` — GVCN: ${escapeHtml(cls.homeroomTeacher)}` : '';
+      const rowsHtml = state.reportItems.length
+        ? state.reportItems
+            .map(
+              (it, idx) => `
+              <tr>
+                <td style="text-align:center">${idx + 1}</td>
+                <td>${escapeHtml(it.studentCode || '-')}</td>
+                <td style="font-weight:600">${escapeHtml(it.fullName)}</td>
+                <td style="text-align:center;color:#C62828;font-weight:700">${it.absentSessions}</td>
+                <td>${escapeHtml(it.details)}</td>
+              </tr>`
+            )
+            .join('')
+        : `<tr><td colspan="5" style="text-align:center;padding:16px">Không có học sinh vắng trong khoảng thời gian này.</td></tr>`;
+
+      const container = document.createElement('div');
+      container.style.padding = '24px';
+      container.style.fontFamily = 'Arial, sans-serif';
+      container.style.color = '#111';
+      container.innerHTML = `
+        <div style="text-align:center;margin-bottom:16px">
+          <div style="font-size:18px;font-weight:700">BÁO CÁO TỔNG HỢP HỌC SINH VẮNG</div>
+          <div style="font-size:13px;margin-top:4px">Lớp: <b>${escapeHtml(cls.name)}</b>${gvcn}</div>
+          <div style="font-size:12px;color:#555;margin-top:2px">Từ ngày ${formatDMY(state.reportFrom)} đến ngày ${formatDMY(state.reportTo)} (1 ngày = 2 buổi Sáng/Chiều)</div>
+        </div>
+        <table style="width:100%;border-collapse:collapse;font-size:12px">
+          <thead>
+            <tr style="background:#00695C;color:#fff">
+              <th style="padding:8px;border:1px solid #00695C;width:42px">STT</th>
+              <th style="padding:8px;border:1px solid #00695C;width:85px">Mã số</th>
+              <th style="padding:8px;border:1px solid #00695C;width:165px">Họ và tên</th>
+              <th style="padding:8px;border:1px solid #00695C;width:65px">Số buổi</th>
+              <th style="padding:8px;border:1px solid #00695C">Chi tiết ngày / buổi vắng</th>
+            </tr>
+          </thead>
+          <tbody>${rowsHtml}</tbody>
+        </table>
+      `;
+
+      const fileName = `BaoCaoVang_${cls.name}_${state.reportFrom.replace(/-/g, '')}_${state.reportTo.replace(/-/g, '')}.pdf`;
+
+      if (window.html2pdf) {
+        showToast('Đang tạo file PDF...');
+        const opt = {
+          margin: 10,
+          filename: fileName,
+          image: { type: 'jpeg', quality: 0.98 },
+          html2canvas: { scale: 2 },
+          jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' }
+        };
+        const pdfBlob = await html2pdf().set(opt).from(container).outputPdf('blob');
+        downloadOrShareBlob(pdfBlob, fileName);
+      } else {
+        window.print();
+      }
+    }
+
+    function downloadOrShareBlob(blob, fileName) {
+      const file = new File([blob], fileName, { type: blob.type });
+      if (navigator.canShare && navigator.canShare({ files: [file] })) {
+        navigator.share({ files: [file], title: fileName }).catch(() => {});
+      } else {
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = fileName;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 5000);
+        showToast(`Đã tải xuống: ${fileName}`);
+      }
+    }
+
+    // ================= RENDER GIAO DIEN =================
+    function render() {
+      const app = document.getElementById('app');
+      const cls = state.classes.find((c) => c.id === state.selectedClassId);
+
+      if (state.screen === 'HOME') {
+        const isStandalone = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
+        app.innerHTML = `
+          <div class="topbar home-bar">
+            <div class="topbar-title-wrap">
+              <h1 class="topbar-title" style="font-size:21px">Điểm Danh Lớp</h1>
+            </div>
+            <button class="btn btn-tonal" id="btn-add-class">+ Thêm lớp</button>
+          </div>
+
+          <div class="content">
+            ${!isStandalone && !state.hideIosHint ? `
+              <div class="ios-banner">
+                <div>
+                  <b>Cài lên màn hình chính iPhone:</b> Mở bằng <b>Safari</b> &rarr; bấm nút <b>Chia sẻ</b> &rarr; chọn <b>Thêm vào Màn hình chính</b> để dùng offline như app thật.
+                </div>
+                <button class="btn-icon" id="btn-close-hint" style="width:24px;height:24px;color:#1B5E20">✕</button>
+              </div>
+            ` : ''}
+
+            <div class="card">
+              <div class="row-between" style="margin-bottom:8px">
+                <span style="font-size:13px;font-weight:700;color:var(--primary)">Lớp đang quản lý</span>
+                ${cls ? `
+                  <div style="display:flex;align-items:center;gap:4px">
+                    <span class="badge badge-green">Sĩ số: ${state.students.length}</span>
+                    <button class="btn-icon" id="btn-del-class" title="Xóa lớp">🗑️</button>
+                  </div>
+                ` : ''}
+              </div>
+              <select id="select-class">
+                ${state.classes.length === 0
+                  ? `<option value="">Chưa có lớp - bấm '+ Thêm lớp'</option>`
+                  : state.classes.map((c) => `
+                      <option value="${c.id}" ${c.id === state.selectedClassId ? 'selected' : ''}>
+                        ${escapeHtml(c.name)}${c.homeroomTeacher ? ' • GVCN: ' + escapeHtml(c.homeroomTeacher) : ''}
+                      </option>
+                    `).join('')
+                }
+              </select>
+            </div>
+
+            ${cls ? `
+              <button class="feature-card primary" id="nav-attendance">
+                <div class="feature-icon">📋</div>
+                <div style="flex:1">
+                  <div class="feature-title">Điểm danh theo buổi</div>
+                  <div class="feature-sub">Điểm danh Sáng / Chiều các ngày trong tuần</div>
+                </div>
+                <div style="font-size:20px">›</div>
+              </button>
+
+              <button class="feature-card normal" id="nav-report">
+                <div class="feature-icon">📊</div>
+                <div style="flex:1">
+                  <div class="feature-title">Báo cáo học sinh vắng</div>
+                  <div class="feature-sub">Thống kê số buổi vắng, Copy Zalo, Xuất CSV / PDF</div>
+                </div>
+                <div style="font-size:20px;color:var(--primary)">›</div>
+              </button>
+
+              <button class="feature-card normal" id="nav-students">
+                <div class="feature-icon">👥</div>
+                <div style="flex:1">
+                  <div class="feature-title">Danh sách học sinh</div>
+                  <div class="feature-sub">Nhập từ Excel / PDF, thêm mới, chỉnh sửa hoặc xóa</div>
+                </div>
+                <div style="font-size:20px;color:var(--primary)">›</div>
+              </button>
+            ` : `
+              <div class="empty-state">
+                <div style="font-size:48px;margin-bottom:10px">🏫</div>
+                <div style="font-weight:700;font-size:17px;color:var(--text)">Chưa có lớp học nào</div>
+                <div style="font-size:14px;margin:6px 0 16px">Tạo lớp để bắt đầu nhập danh sách và điểm danh</div>
+                <button class="btn btn-primary" id="btn-add-class-empty">+ Tạo lớp đầu tiên</button>
+              </div>
+            `}
+          </div>
+        `;
+
+        if (document.getElementById('btn-close-hint')) {
+          document.getElementById('btn-close-hint').onclick = () => {
+            state.hideIosHint = true;
+            localStorage.setItem('hideIosHint', '1');
+            render();
+          };
+        }
+
+        const openAddClass = () => {
+          openModal({
+            title: 'Thêm lớp mới',
+            bodyHtml: `
+              <input type="text" id="inp-cls-name" placeholder="Tên lớp (VD: ĐL326-5K16)" />
+              <input type="text" id="inp-cls-teacher" placeholder="Giáo viên chủ nhiệm (tùy chọn)" />
+            `,
+            confirmText: 'Lưu lớp',
+            onConfirm: async () => {
+              const name = document.getElementById('inp-cls-name').value.trim();
+              const teacher = document.getElementById('inp-cls-teacher').value.trim();
+              if (!name) return;
+              const newId = await dbAdd('classrooms', { name, homeroomTeacher: teacher });
+              state.classes = await dbGetAll('classrooms');
+              state.selectedClassId = newId;
+              localStorage.setItem('selectedClassId', newId);
+              state.students = await getStudentsByClass(newId);
+              closeModal();
+              render();
+            }
+          });
+        };
+
+        document.getElementById('btn-add-class').onclick = openAddClass;
+        if (document.getElementById('btn-add-class-empty')) {
+          document.getElementById('btn-add-class-empty').onclick = openAddClass;
+        }
+
+        document.getElementById('select-class').onchange = async (e) => {
+          state.selectedClassId = Number(e.target.value);
+          localStorage.setItem('selectedClassId', state.selectedClassId);
+          state.students = await getStudentsByClass(state.selectedClassId);
+          render();
+        };
+
+        if (document.getElementById('btn-del-class')) {
+          document.getElementById('btn-del-class').onclick = () => {
+            openModal({
+              title: `Xóa lớp ${cls.name}?`,
+              bodyHtml: `<div>Toàn bộ danh sách học sinh và lịch sử điểm danh của lớp <b>${escapeHtml(cls.name)}</b> sẽ bị xóa vĩnh viễn. Bạn có chắc chắn muốn xóa không?</div>`,
+              confirmText: 'Xóa lớp',
+              confirmClass: 'btn-danger',
+              onConfirm: async () => {
+                await deleteClassroomCascade(cls.id);
+                closeModal();
+                await initApp();
+                showToast('Đã xóa lớp.');
+              }
+            });
+          };
+        }
+
+        if (cls) {
+          document.getElementById('nav-attendance').onclick = () => goScreen('ATTENDANCE');
+          document.getElementById('nav-report').onclick = () => goScreen('REPORT');
+          document.getElementById('nav-students').onclick = () => goScreen('STUDENTS');
+        }
+        return;
+      }
+
+      // ================= MAN HINH DIEM DANH =================
+      if (state.screen === 'ATTENDANCE') {
+        const weekDates = getWeekDates(state.selectedDate);
+        const dayLabels = ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'];
+        const absentCount = Object.values(state.attDraft).filter((v) => v.status === 'VANG').length;
+
+        app.innerHTML = `
+          <div class="topbar">
+            <div class="topbar-left">
+              <button class="btn-icon" id="btn-back">←</button>
+              <div class="topbar-title-wrap">
+                <div class="topbar-title">Điểm danh</div>
+                <div class="topbar-sub">Lớp ${escapeHtml(cls.name)} • ${formatDMY(state.selectedDate)}</div>
+              </div>
+            </div>
+            <input type="date" id="pick-att-date" value="${state.selectedDate}" style="width:auto;padding:7px 10px;font-size:13px" />
+          </div>
+
+          <div class="week-strip">
+            ${weekDates.map((d, i) => `
+              <button class="day-chip ${d === state.selectedDate ? 'active' : ''}" data-date="${d}">
+                ${dayLabels[i]} ${formatDM(d)}
+              </button>
+            `).join('')}
+          </div>
+
+          <div class="session-bar">
+            <div class="segmented">
+              <button class="seg-btn ${state.session === 'SANG' ? 'active' : ''}" id="seg-sang">Buổi Sáng</button>
+              <button class="seg-btn ${state.session === 'CHIEU' ? 'active' : ''}" id="seg-chieu">Buổi Chiều</button>
+            </div>
+            <span class="badge ${absentCount > 0 ? 'badge-red' : 'badge-green'}" style="padding:8px 12px;font-size:13px">
+              Vắng: ${absentCount}
+            </span>
+          </div>
+
+          <div class="content" style="gap:8px;padding-bottom:80px">
+            ${state.students.length === 0
+              ? `<div class="empty-state">Lớp chưa có học sinh. Vào mục Danh sách học sinh để thêm.</div>`
+              : state.students.map((st, idx) => {
+                  const cur = state.attDraft[st.id] || { status: 'CO_MAT', note: '' };
+                  const isAbsent = cur.status === 'VANG';
+                  const sub = [];
+                  if (st.studentCode) sub.push(`<span class="st-code">Mã: ${escapeHtml(st.studentCode)}</span>`);
+                  if (cur.note) sub.push(`Ghi chú: ${escapeHtml(cur.note)}`);
+                  return `
+                    <div class="student-item ${isAbsent ? 'absent' : ''}">
+                      <div class="avatar ${isAbsent ? 'red' : ''}">${idx + 1}</div>
+                      <div class="st-info">
+                        <div class="st-name">${escapeHtml(st.fullName)}</div>
+                        ${sub.length ? `<div class="st-meta">${sub.join(' • ')}</div>` : ''}
+                      </div>
+                      <button class="btn-icon" data-note-id="${st.id}" title="Ghi chú">📝</button>
+                      <button class="status-chip ${isAbsent ? 'absent' : ''}" data-toggle-id="${st.id}">
+                        ${isAbsent ? 'VẮNG' : 'Có mặt'}
+                      </button>
+                    </div>
+                  `;
+                }).join('')
+            }
+          </div>
+
+          <div class="bottom-bar">
+            <button class="btn btn-primary" id="btn-save-att">💾 Lưu dữ liệu điểm danh</button>
+          </div>
+        `;
+
+        document.getElementById('btn-back').onclick = () => goScreen('HOME');
+        document.getElementById('pick-att-date').onchange = async (e) => {
+          if (e.target.value) {
+            state.selectedDate = e.target.value;
+            await loadAttendanceDraft();
+            render();
+          }
+        };
+        document.querySelectorAll('.day-chip').forEach((btn) => {
+          btn.onclick = async () => {
+            state.selectedDate = btn.dataset.date;
+            await loadAttendanceDraft();
+            render();
+          };
+        });
+        document.getElementById('seg-sang').onclick = async () => {
+          state.session = 'SANG';
+          await loadAttendanceDraft();
+          render();
+        };
+        document.getElementById('seg-chieu').onclick = async () => {
+          state.session = 'CHIEU';
+          await loadAttendanceDraft();
+          render();
+        };
+        document.querySelectorAll('[data-toggle-id]').forEach((btn) => {
+          btn.onclick = () => {
+            const id = Number(btn.dataset.toggleId);
+            const cur = state.attDraft[id] || { status: 'CO_MAT', note: '' };
+            state.attDraft[id] = { ...cur, status: cur.status === 'VANG' ? 'CO_MAT' : 'VANG' };
+            render();
+          };
+        });
+        document.querySelectorAll('[data-note-id]').forEach((btn) => {
+          btn.onclick = () => {
+            const id = Number(btn.dataset.noteId);
+            const st = state.students.find((s) => s.id === id);
+            const cur = state.attDraft[id] || { status: 'CO_MAT', note: '' };
+            openModal({
+              title: `Ghi chú cho ${st.fullName}`,
+              bodyHtml: `<input type="text" id="inp-att-note" value="${escapeHtml(cur.note)}" placeholder="VD: Có phép, ốm, không phép..." />`,
+              confirmText: 'Lưu',
+              onConfirm: () => {
+                state.attDraft[id] = { ...cur, note: document.getElementById('inp-att-note').value.trim() };
+                closeModal();
+                render();
+              }
+            });
+          };
+        });
+        document.getElementById('btn-save-att').onclick = saveAttendanceDraft;
+        return;
+      }
+
+      // ================= MAN HINH BAO CAO VANG =================
+      if (state.screen === 'REPORT') {
+        app.innerHTML = `
+          <div class="topbar">
+            <div class="topbar-left">
+              <button class="btn-icon" id="btn-back">←</button>
+              <div class="topbar-title-wrap">
+                <div class="topbar-title">Báo cáo vắng</div>
+                <div class="topbar-sub">Lớp ${escapeHtml(cls.name)}</div>
+              </div>
+            </div>
+          </div>
+
+          <div style="background:#fff;padding:10px 12px;border-bottom:1px solid var(--border);display:flex;gap:8px">
+            <div style="flex:1">
+              <div style="font-size:11.5px;color:var(--muted);margin-bottom:3px">Từ ngày</div>
+              <input type="date" id="rep-from" value="${state.reportFrom}" style="padding:8px 10px;font-size:13.5px" />
+            </div>
+            <div style="flex:1">
+              <div style="font-size:11.5px;color:var(--muted);margin-bottom:3px">Đến ngày</div>
+              <input type="date" id="rep-to" value="${state.reportTo}" style="padding:8px 10px;font-size:13.5px" />
+            </div>
+          </div>
+
+          <div class="content" style="gap:8px;padding-bottom:80px">
+            ${state.reportItems.length === 0
+              ? `<div class="empty-state">Không có học sinh vắng trong khoảng thời gian này.</div>`
+              : state.reportItems.map((it, idx) => `
+                  <div class="student-item">
+                    <div class="avatar red">${idx + 1}</div>
+                    <div class="st-info">
+                      <div class="st-name">${escapeHtml(it.fullName)}</div>
+                      ${it.studentCode ? `<div class="st-meta"><span class="st-code">Mã số: ${escapeHtml(it.studentCode)}</span></div>` : ''}
+                      ${it.details ? `<div class="st-meta" style="color:#455A64">${escapeHtml(it.details)}</div>` : ''}
+                    </div>
+                    <span class="badge badge-red" style="padding:6px 10px;font-size:13px">${it.absentSessions} buổi</span>
+                  </div>
+                `).join('')
+            }
+          </div>
+
+          <div class="bottom-bar">
+            <button class="btn btn-outline" id="btn-rep-copy">📋 Copy</button>
+            <button class="btn btn-outline" id="btn-rep-csv">📊 Xuất CSV</button>
+            <button class="btn btn-primary" id="btn-rep-pdf">📄 Xuất PDF</button>
+          </div>
+        `;
+
+        document.getElementById('btn-back').onclick = () => goScreen('HOME');
+        document.getElementById('rep-from').onchange = async (e) => {
+          if (e.target.value) {
+            state.reportFrom = e.target.value;
+            await loadAbsentReport();
+            render();
+          }
+        };
+        document.getElementById('rep-to').onchange = async (e) => {
+          if (e.target.value) {
+            state.reportTo = e.target.value;
+            await loadAbsentReport();
+            render();
+          }
+        };
+        document.getElementById('btn-rep-copy').onclick = copyReport;
+        document.getElementById('btn-rep-csv').onclick = exportCsv;
+        document.getElementById('btn-rep-pdf').onclick = exportPdf;
+        return;
+      }
+
+      // ================= MAN HINH DANH SACH HOC SINH =================
+      if (state.screen === 'STUDENTS') {
+        app.innerHTML = `
+          <div class="topbar">
+            <div class="topbar-left">
+              <button class="btn-icon" id="btn-back">←</button>
+              <div class="topbar-title-wrap">
+                <div class="topbar-title">Danh sách học sinh</div>
+                <div class="topbar-sub">Lớp ${escapeHtml(cls.name)} (${state.students.length} HS)</div>
+              </div>
+            </div>
+            <div style="display:flex;align-items:center;gap:6px">
+              ${state.students.length > 0 ? `<button class="btn-icon" id="btn-del-all" title="Xóa toàn bộ danh sách" style="color:var(--red)">🗑️</button>` : ''}
+              <label class="btn btn-tonal" style="padding:8px 11px;font-size:13px;cursor:pointer">
+                📂 Excel/PDF
+                <input type="file" id="inp-import-file" accept=".xlsx,.xls,.csv,.pdf,application/pdf,text/csv,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" style="display:none" />
+              </label>
+            </div>
+          </div>
+
+          <div class="content" style="gap:8px;padding-bottom:88px">
+            ${state.students.length === 0
+              ? `<div class="empty-state">Chưa có học sinh. Bấm <b>Excel/PDF</b> ở góc trên hoặc dấu <b>+</b> bên dưới để thêm.</div>`
+              : state.students.map((s, idx) => `
+                  <div class="student-item">
+                    <div class="avatar">${idx + 1}</div>
+                    <div class="st-info">
+                      <div class="st-name">${escapeHtml(s.fullName)}</div>
+                      ${s.studentCode ? `<div class="st-meta"><span class="st-code">Mã số: ${escapeHtml(s.studentCode)}</span></div>` : ''}
+                    </div>
+                    <button class="btn-icon" data-edit-st="${s.id}" title="Chỉnh sửa" style="color:var(--primary)">✏️</button>
+                    <button class="btn-icon" data-del-st="${s.id}" title="Xóa" style="color:var(--red)">🗑️</button>
+                  </div>
+                `).join('')
+            }
+          </div>
+
+          <button class="fab" id="btn-add-st" title="Thêm học sinh">+</button>
+        `;
+
+        document.getElementById('btn-back').onclick = () => goScreen('HOME');
+
+        document.getElementById('inp-import-file').onchange = async (e) => {
+          const file = e.target.files && e.target.files[0];
+          e.target.value = '';
+          if (file) await handleImportFile(file);
+        };
+
+        if (document.getElementById('btn-del-all')) {
+          document.getElementById('btn-del-all').onclick = () => {
+            openModal({
+              title: 'Xóa toàn bộ danh sách?',
+              bodyHtml: `<div>Bạn có chắc chắn muốn xóa toàn bộ <b>${state.students.length}</b> học sinh của lớp <b>${escapeHtml(cls.name)}</b> không? Dữ liệu điểm danh của các em cũng sẽ bị xóa.</div>`,
+              confirmText: 'Có, xóa tất cả',
+              confirmClass: 'btn-danger',
+              onConfirm: async () => {
+                await deleteAllStudentsInClass(cls.id);
+                state.students = [];
+                closeModal();
+                render();
+                showToast('Đã xóa toàn bộ danh sách lớp.');
+              }
+            });
+          };
+        }
+
+        document.querySelectorAll('[data-edit-st]').forEach((btn) => {
+          btn.onclick = () => {
+            const id = Number(btn.dataset.editSt);
+            const st = state.students.find((s) => s.id === id);
+            openModal({
+              title: 'Chỉnh sửa thông tin học sinh',
+              bodyHtml: `
+                <input type="text" id="inp-edit-code" value="${escapeHtml(st.studentCode)}" placeholder="Mã số học sinh" />
+                <input type="text" id="inp-edit-name" value="${escapeHtml(st.fullName)}" placeholder="Họ và tên" />
+              `,
+              confirmText: 'Lưu thay đổi',
+              onConfirm: async () => {
+                const code = document.getElementById('inp-edit-code').value.trim();
+                const name = document.getElementById('inp-edit-name').value.trim();
+                if (!name) return;
+                await dbPut('students', { ...st, studentCode: code, fullName: name });
+                state.students = await getStudentsByClass(cls.id);
+                closeModal();
+                render();
+                showToast('Đã cập nhật thông tin.');
+              }
+            });
+          };
+        });
+
+        document.querySelectorAll('[data-del-st]').forEach((btn) => {
+          btn.onclick = () => {
+            const id = Number(btn.dataset.delSt);
+            const st = state.students.find((s) => s.id === id);
+            openModal({
+              title: 'Xóa học sinh khỏi danh sách?',
+              bodyHtml: `<div>Bạn có chắc chắn muốn xóa em <b>"${escapeHtml(st.fullName)}"</b> khỏi lớp ${escapeHtml(cls.name)} không?</div>`,
+              confirmText: 'Xóa',
+              confirmClass: 'btn-danger',
+              onConfirm: async () => {
+                await deleteStudentAndAttendance(id);
+                state.students = await getStudentsByClass(cls.id);
+                closeModal();
+                render();
+                showToast('Đã xóa học sinh.');
+              }
+            });
+          };
+        });
+
+        document.getElementById('btn-add-st').onclick = () => {
+          openModal({
+            title: `Thêm học sinh — ${cls.name}`,
+            bodyHtml: `
+              <input type="text" id="inp-new-code" placeholder="Mã số học sinh (tùy chọn)" />
+              <input type="text" id="inp-new-name" placeholder="Họ và tên" />
+            `,
+            confirmText: 'Thêm',
+            onConfirm: async () => {
+              const code = document.getElementById('inp-new-code').value.trim();
+              const name = document.getElementById('inp-new-name').value.trim();
+              if (!name) return;
+              await dbAdd('students', { classId: cls.id, studentCode: code, fullName: name });
+              state.students = await getStudentsByClass(cls.id);
+              closeModal();
+              render();
+            }
+          });
+        };
+      }
+    }
+
+    initApp();
+  </script>
+</body>
+</html>

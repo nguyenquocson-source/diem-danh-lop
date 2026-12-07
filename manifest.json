@@ -1,0 +1,25 @@
+{
+  "name": "Điểm Danh & Báo Cáo Vắng",
+  "short_name": "Điểm Danh Lớp",
+  "description": "Phần mềm điểm danh học sinh 2 buổi/ngày theo lớp, lưu offline và xuất báo cáo CSV/PDF.",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#F4F7F6",
+  "theme_color": "#00695C",
+  "icons": [
+    {
+      "src": "icon-192.svg",
+      "sizes": "192x192",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "icon-512.svg",
+      "sizes": "512x512",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
